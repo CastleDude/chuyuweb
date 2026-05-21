@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>图片裁切工具</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #1a1a2e;
+  color: #e0e0e0;
+  height: 100vh;
+  display: flex;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ====== 编辑区（左侧） ====== */
+.editor {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d1117;
+  position: relative;
+  min-width: 0;
+}
+
+.editor canvas {
+  max-width: calc(100% - 40px);
+  max-height: calc(100% - 40px);
+  border-radius: 4px;
+}
+
+#editor-canvas { cursor: crosshair; }
+
+/* 编辑器标题栏 */
+.editor-title {
+  position: absolute; top: 16px; left: 20px; z-index: 10;
+  display: flex; align-items: center; gap: 12px;
+  pointer-events: none;
+}
+.editor-title .brand {
+  font-size: 20px; font-weight: 700; color: #e94560;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+}
+.editor-title .filename {
+  font-size: 13px; color: #999;
+  max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+}
+
+/* 未上传时的提示 */
+.upload-prompt {
+  position: absolute;
+  pointer-events: none;
+  text-align: center;
+  color: #555;
+}
+.upload-prompt .icon { font-size: 56px; margin-bottom: 12px; }
+.upload-prompt .text { font-size: 15px; }
+
+/* 拖拽覆盖层 */
+.drop-overlay {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none; opacity: 0; transition: opacity 0.2s;
+}
+.drop-overlay.active { opacity: 1; background: rgba(233, 69, 96, 0.15); }
+.drop-hint {
+  font-size: 18px; color: #e94560;
+  background: rgba(0,0,0,0.8); padding: 20px 40px;
+  border-radius: 12px; border: 2px dashed #e94560;
+}
+
+/* ====== 右侧控制面板 ====== */
+.panel {
+  width: 320px; flex-shrink: 0;
+  background: #16213e; border-left: 1px solid #0f3460;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 20px; overflow-y: auto;
+}
+
+.panel .brand {
+  font-size: 20px; font-weight: 700; color: #e94560;
+  letter-spacing: 1px; text-align: center; margin-bottom: 2px;
+}
+
+.panel label {
+  font-size: 12px; color: #888; display: block; margin-bottom: 4px;
+}
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px; padding: 9px 16px;
+  border: 1px solid #0f3460; border-radius: 6px;
+  background: #1a1a2e; color: #e0e0e0;
+  font-size: 13px; cursor: pointer;
+  transition: all 0.15s; white-space: nowrap; font-family: inherit;
+}
+.btn:hover { background: #0f3460; border-color: #e94560; }
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: #e94560; border-color: #e94560; color: #fff; font-weight: 600; }
+.btn.primary:hover { background: #c73652; }
+.btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+.btn-block { width: 100%; }
+
+select {
+  width: 100%; padding: 9px 12px;
+  border: 1px solid #0f3460; border-radius: 6px;
+  background: #1a1a2e; color: #e0e0e0;
+  font-size: 13px; cursor: pointer; font-family: inherit; outline: none;
+}
+select:focus { border-color: #e94560; }
+
+/* 像素尺寸输入 */
+.pixel-inputs {
+  display: flex; align-items: center; gap: 8px;
+}
+.pixel-inputs input {
+  flex: 1; min-width: 0;
+  padding: 9px 8px; border: 1px solid #0f3460; border-radius: 6px;
+  background: #1a1a2e; color: #e0e0e0; font-size: 13px;
+  text-align: center; font-family: inherit; outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.pixel-inputs input:focus { border-color: #e94560; }
+.pixel-inputs .px-label { color: #888; font-size: 13px; flex-shrink: 0; }
+
+/* 分隔线 */
+.divider { border: none; border-top: 1px solid #0f3460; margin: 2px 0; }
+
+/* 按钮行 */
+.btn-row { display: flex; gap: 8px; }
+.btn-row .btn { flex: 1; }
+
+/* 预览 */
+.preview-label {
+  font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 1px;
+}
+.preview-box {
+  background: #0d1117; border-radius: 8px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid #0f3460; aspect-ratio: 1; min-height: 180px;
+}
+.preview-box canvas { max-width: 100%; max-height: 100%; }
+
+.preview-dims {
+  font-size: 13px; color: #ccc; text-align: center; line-height: 1.8;
+}
+.preview-dims span { color: #e94560; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ====== 隐藏元素 ====== */
+#file-input { display: none; }
+</style>
+</head>
+<body>
+
+<!-- 编辑区 -->
+<div class="editor" id="editor-area">
+  <div class="editor-title" id="editor-title">
+    <span class="brand">CropTool</span>
+    <span class="filename" id="editor-filename"></span>
+  </div>
+  <canvas id="editor-canvas" width="900" height="600"></canvas>
+  <div class="upload-prompt" id="upload-prompt">
+    <div class="icon">&#x1F5BC;</div>
+    <div class="text">拖拽图片到此处<br>或点击右侧"上传图片"</div>
+  </div>
+  <div class="drop-overlay" id="drop-overlay">
+    <div class="drop-hint">释放以上传图片</div>
+  </div>
+</div>
+
+<!-- 右侧控制面板 -->
+<div class="panel" id="panel">
+  <button class="btn primary btn-block" id="btn-upload">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      <polyline points="17 8 12 3 7 8"/>
+      <line x1="12" y1="3" x2="12" y2="15"/>
+    </svg>
+    上传图片
+  </button>
+
+  <hr class="divider">
+
+  <div>
+    <label>宽高比</label>
+    <select id="select-ratio">
+      <option value="free">自由比例</option>
+      <option value="1:1">1:1 正方形</option>
+      <option value="4:3">4:3 标准</option>
+      <option value="16:9">16:9 宽屏</option>
+      <option value="3:4">3:4 竖版</option>
+      <option value="9:16">9:16 手机</option>
+      <option value="custom">自定义...</option>
+    </select>
+  </div>
+
+  <div>
+    <label>裁切尺寸</label>
+    <select id="select-size-mode" style="margin-bottom:6px;">
+      <option value="px">像素 (px)</option>
+      <option value="pct">百分比 (%)</option>
+    </select>
+    <div class="pixel-inputs">
+      <input type="number" id="input-px-w" placeholder="宽" min="1" step="1">
+      <span class="px-label">×</span>
+      <input type="number" id="input-px-h" placeholder="高" min="1" step="1">
+    </div>
+  </div>
+
+  <div>
+    <label>导出格式</label>
+    <select id="select-format">
+      <option value="image/png">PNG</option>
+      <option value="image/jpeg">JPEG</option>
+    </select>
+  </div>
+
+  <hr class="divider">
+
+  <div class="btn-row">
+    <button class="btn" id="btn-reset">重置</button>
+    <button class="btn primary" id="btn-download">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      下载
+    </button>
+  </div>
+
+  <hr class="divider">
+
+  <div class="preview-label">裁切预览</div>
+  <div class="preview-box">
+    <canvas id="preview-canvas" width="280" height="280"></canvas>
+  </div>
+  <div class="preview-dims" id="preview-dims">
+    原始: <span id="info-original">-- × --</span><br>
+    裁切: <span id="info-crop">-- × --</span><br>
+    文件: <span id="info-filesize">--</span>
+  </div>
+</div>
+
+<!-- 隐藏控件 -->
+<input type="file" id="file-input" accept="image/*">
+
+<!-- 自定义宽高比弹窗 -->
+<dialog id="custom-ratio-dialog" style="
+  background:#16213e; color:#e0e0e0; border:1px solid #0f3460;
+  border-radius:12px; padding:24px; margin:auto;
+">
+  <h3 style="margin-bottom:16px;">自定义宽高比</h3>
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;">
+    <input type="number" id="ratio-w" value="16" min="1" max="100" style="
+      width:70px; padding:8px; border:1px solid #0f3460; border-radius:6px;
+      background:#0d1117; color:#e0e0e0; font-size:14px; text-align:center;
+    ">
+    <span>:</span>
+    <input type="number" id="ratio-h" value="9" min="1" max="100" style="
+      width:70px; padding:8px; border:1px solid #0f3460; border-radius:6px;
+      background:#0d1117; color:#e0e0e0; font-size:14px; text-align:center;
+    ">
+  </div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;">
+    <button class="btn" id="btn-ratio-cancel">取消</button>
+    <button class="btn primary" id="btn-ratio-confirm">确定</button>
+  </div>
+</dialog>
+
+<script>
+class ImageCropper {
+  constructor() {
+    this.editorCanvas = document.getElementById('editor-canvas');
+    this.editorCtx = this.editorCanvas.getContext('2d');
+    this.previewCanvas = document.getElementById('preview-canvas');
+    this.previewCtx = this.previewCanvas.getContext('2d');
+
+    this.editorArea = document.getElementById('editor-area');
+    this.dropOverlay = document.getElementById('drop-overlay');
+    this.uploadPrompt = document.getElementById('upload-prompt');
+    this.fileInput = document.getElementById('file-input');
+    this.selectRatio = document.getElementById('select-ratio');
+    this.selectFormat = document.getElementById('select-format');
+    this.infoCropEl = document.getElementById('info-crop');
+    this.infoOriginalEl = document.getElementById('info-original');
+    this.customDialog = document.getElementById('custom-ratio-dialog');
+    this.inputPxW = document.getElementById('input-px-w');
+    this.inputPxH = document.getElementById('input-px-h');
+    this.selectSizeMode = document.getElementById('select-size-mode');
+    this.editorFilename = document.getElementById('editor-filename');
+    this.infoFileSize = document.getElementById('info-filesize');
+
+    this.img = null;
+    this.cropRect = null;
+    this.aspectRatio = null;
+    this.mode = 'idle';
+    this.activeHandle = null;
+    this.dragStart = null;
+
+    this.displayScale = 1;
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.displayW = 0;
+    this.displayH = 0;
+
+    this.handleR = 5;
+    this.minCrop = 10;
+    this.bgColor = '#0d1117';
+
+    this.fileName = '';
+    this.originalFileSize = 0;
+    this.sizeMode = 'px'; // 'px' | 'pct'
+
+    this._updatingPxInputs = false;
+
+    this.initEvents();
+    this.render();
+  }
+
+  /* =============== 事件绑定 =============== */
+  initEvents() {
+    this.editorCanvas.addEventListener('mousedown', e => this.onMouseDown(e));
+    window.addEventListener('mousemove', e => this.onMouseMove(e));
+    window.addEventListener('mouseup', e => this.onMouseUp(e));
+
+    // 拖拽上传
+    for (const el of [this.editorArea, document.body]) {
+      el.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); this.dropOverlay.classList.add('active'); });
+      el.addEventListener('dragleave', e => { e.preventDefault(); e.stopPropagation(); this.dropOverlay.classList.remove('active'); });
+      el.addEventListener('drop', e => {
+        e.preventDefault(); e.stopPropagation();
+        this.dropOverlay.classList.remove('active');
+        const file = e.dataTransfer.files[0];
+        if (file && file.type.startsWith('image/')) this.loadImage(file);
+      });
+    }
+
+    document.getElementById('btn-upload').addEventListener('click', () => this.fileInput.click());
+    this.fileInput.addEventListener('change', () => {
+      const file = this.fileInput.files[0];
+      if (file) this.loadImage(file);
+    });
+
+    // 宽高比
+    this.selectRatio.addEventListener('change', () => {
+      if (this.selectRatio.value === 'custom') { this.customDialog.showModal(); return; }
+      this.setAspectRatio(this.selectRatio.value);
+    });
+
+    document.getElementById('btn-ratio-cancel').addEventListener('click', () => {
+      this.customDialog.close();
+      this.restoreRatioSelect();
+    });
+    document.getElementById('btn-ratio-confirm').addEventListener('click', () => {
+      const w = parseInt(document.getElementById('ratio-w').value) || 16;
+      const h = parseInt(document.getElementById('ratio-h').value) || 9;
+      this.aspectRatio = w / h;
+      this.customDialog.close();
+      this.selectRatio.value = 'custom';
+      this.applyAspectRatioToCrop();
+      this.updatePixelInputs();
+      this.render();
+    });
+
+    // 尺寸模式切换
+    this.selectSizeMode.addEventListener('change', () => {
+      this.sizeMode = this.selectSizeMode.value;
+      this.updatePixelInputs();
+    });
+
+    // 像素尺寸输入
+    this.inputPxW.addEventListener('input', () => this.onPixelInput('w'));
+    this.inputPxH.addEventListener('input', () => this.onPixelInput('h'));
+    this.inputPxW.addEventListener('blur', () => this.onPixelBlur('w'));
+    this.inputPxH.addEventListener('blur', () => this.onPixelBlur('h'));
+    this.inputPxW.addEventListener('keydown', e => { if (e.key === 'Enter') this.onPixelEnter('w'); });
+    this.inputPxH.addEventListener('keydown', e => { if (e.key === 'Enter') this.onPixelEnter('h'); });
+
+    document.getElementById('btn-reset').addEventListener('click', () => this.resetCrop());
+    document.getElementById('btn-download').addEventListener('click', () => this.download());
+
+    window.addEventListener('keydown', e => {
+      if ((e.key === 'Delete' || e.key === 'Escape') && this.img) this.resetCrop();
+      if (e.key === 'Enter' && this.img && this.cropRect && document.activeElement === document.body) this.download();
+    });
+
+    window.addEventListener('resize', () => this.render());
+  }
+
+  /* =============== 尺寸输入（像素/百分比） =============== */
+  // 把输入值转成原始图像素
+  _inputToPixels(which, val) {
+    if (this.sizeMode === 'pct') {
+      if (which === 'w') return (val / 100) * this.img.naturalWidth;
+      return (val / 100) * this.img.naturalHeight;
+    }
+    return val;
+  }
+
+  onPixelInput(which) {
+    if (!this.img || !this.cropRect || this._updatingPxInputs) return;
+    const raw = parseFloat(which === 'w' ? this.inputPxW.value : this.inputPxH.value);
+    if (!raw || raw < (this.sizeMode === 'pct' ? 0.1 : 1)) return;
+
+    const orig = this.toOriginalCoords(this.cropRect);
+    let newW = which === 'w' ? this._inputToPixels('w', raw) : orig.w;
+    let newH = which === 'h' ? this._inputToPixels('h', raw) : orig.h;
+
+    if (this.aspectRatio) {
+      if (which === 'w') newH = newW / this.aspectRatio;
+      else newW = newH * this.aspectRatio;
+      // 同步另一个输入框
+      this._updatingPxInputs = true;
+      if (this.sizeMode === 'pct') {
+        this.inputPxW.value = Math.round((newW / this.img.naturalWidth) * 100);
+        this.inputPxH.value = Math.round((newH / this.img.naturalHeight) * 100);
+      } else {
+        this.inputPxW.value = Math.round(newW);
+        this.inputPxH.value = Math.round(newH);
+      }
+      this._updatingPxInputs = false;
+    }
+
+    this.applyPixelCrop(newW, newH);
+  }
+
+  onPixelBlur(which) {
+    if (!this.img || !this.cropRect) return;
+    this.updatePixelInputs();
+  }
+
+  onPixelEnter(which) {
+    if (!this.img || !this.cropRect) return;
+    const raw = parseFloat(which === 'w' ? this.inputPxW.value : this.inputPxH.value);
+    if (!raw || raw < (this.sizeMode === 'pct' ? 0.1 : 1)) { this.updatePixelInputs(); return; }
+
+    const orig = this.toOriginalCoords(this.cropRect);
+    let newW = which === 'w' ? this._inputToPixels('w', raw) : orig.w;
+    let newH = which === 'h' ? this._inputToPixels('h', raw) : orig.h;
+
+    if (this.aspectRatio) {
+      if (which === 'w') newH = newW / this.aspectRatio;
+      else newW = newH * this.aspectRatio;
+    }
+
+    this.applyPixelCrop(newW, newH);
+    this.updatePixelInputs();
+    this.render();
+  }
+
+  applyPixelCrop(pixelW, pixelH) {
+    if (!this.cropRect) return;
+
+    // 转换为画布坐标
+    let newW = pixelW * this.displayScale;
+    let newH = pixelH * this.displayScale;
+
+    // 限制在图片范围内
+    newW = Math.min(newW, this.displayW);
+    newH = Math.min(newH, this.displayH);
+    newW = Math.max(newW, this.minCrop);
+    newH = Math.max(newH, this.minCrop);
+
+    // 保持中心点
+    const cx = this.cropRect.x + this.cropRect.w / 2;
+    const cy = this.cropRect.y + this.cropRect.h / 2;
+
+    this.cropRect = {
+      x: cx - newW / 2,
+      y: cy - newH / 2,
+      w: newW,
+      h: newH,
+    };
+    this.clampCropToImage();
+    this.updateInfo();
+    this.render();
+  }
+
+  updatePixelInputs() {
+    if (!this.img || !this.cropRect) {
+      this.inputPxW.value = '';
+      this.inputPxH.value = '';
+      return;
+    }
+    const orig = this.toOriginalCoords(this.cropRect);
+    this._updatingPxInputs = true;
+    if (this.sizeMode === 'pct') {
+      this.inputPxW.value = Math.round((orig.w / this.img.naturalWidth) * 100);
+      this.inputPxH.value = Math.round((orig.h / this.img.naturalHeight) * 100);
+    } else {
+      this.inputPxW.value = Math.round(orig.w);
+      this.inputPxH.value = Math.round(orig.h);
+    }
+    this._updatingPxInputs = false;
+  }
+
+  /* =============== 宽高比 =============== */
+  setAspectRatio(val) {
+    if (val === 'free') { this.aspectRatio = null; }
+    else {
+      const [w, h] = val.split(':').map(Number);
+      this.aspectRatio = w / h;
+    }
+    if (this.cropRect) { this.applyAspectRatioToCrop(); this.updatePixelInputs(); }
+    this.render();
+  }
+
+  restoreRatioSelect() {
+    if (this.aspectRatio === null) { this.selectRatio.value = 'free'; return; }
+    const presets = [
+      { value: '1:1', ratio: 1 },
+      { value: '4:3', ratio: 4 / 3 },
+      { value: '16:9', ratio: 16 / 9 },
+      { value: '3:4', ratio: 3 / 4 },
+      { value: '9:16', ratio: 9 / 16 },
+    ];
+    const eps = 0.001;
+    for (const p of presets) {
+      if (Math.abs(this.aspectRatio - p.ratio) < eps) { this.selectRatio.value = p.value; return; }
+    }
+    this.selectRatio.value = 'custom';
+  }
+
+  applyAspectRatioToCrop() {
+    if (!this.aspectRatio || !this.cropRect) return;
+    const newH = this.cropRect.w / this.aspectRatio;
+    const maxY = this.offsetY + this.displayH;
+    if (this.cropRect.y + newH > maxY) {
+      this.cropRect.y = Math.max(this.offsetY, maxY - newH);
+      this.cropRect.h = Math.min(newH, this.displayH);
+    } else {
+      this.cropRect.h = newH;
+    }
+    this.clampCropToImage();
+  }
+
+  /* =============== 图片加载 =============== */
+  loadImage(file) {
+    this.fileName = file.name;
+    this.originalFileSize = file.size;
+    this.editorFilename.textContent = file.name;
+    this.updateInfo();
+
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        this.img = img;
+        this.calcDisplayParams();
+        this.resetCrop();
+        this.uploadPrompt.style.display = 'none';
+        this.render();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  calcDisplayParams() {
+    if (!this.img) return;
+    const cw = this.editorCanvas.width;
+    const ch = this.editorCanvas.height;
+    const iw = this.img.naturalWidth;
+    const ih = this.img.naturalHeight;
+    this.displayScale = Math.min(cw / iw, ch / ih);
+    this.displayW = iw * this.displayScale;
+    this.displayH = ih * this.displayScale;
+    this.offsetX = (cw - this.displayW) / 2;
+    this.offsetY = (ch - this.displayH) / 2;
+  }
+
+  /* =============== 裁切框操作 =============== */
+  resetCrop() {
+    if (!this.img) return;
+    const margin = 0.15;
+    this.cropRect = {
+      x: this.offsetX + this.displayW * margin,
+      y: this.offsetY + this.displayH * margin,
+      w: this.displayW * (1 - 2 * margin),
+      h: this.displayH * (1 - 2 * margin),
+    };
+    if (this.aspectRatio) this.applyAspectRatioToCrop();
+    this.updateInfo();
+    this.updatePixelInputs();
+    this.render();
+  }
+
+  clampCropToImage() {
+    const r = this.cropRect;
+    const minX = this.offsetX;
+    const minY = this.offsetY;
+    const maxX = this.offsetX + this.displayW;
+    const maxY = this.offsetY + this.displayH;
+
+    if (r.x < minX) r.x = minX;
+    if (r.y < minY) r.y = minY;
+    if (r.x + r.w > maxX) r.x = maxX - r.w;
+    if (r.y + r.h > maxY) r.y = maxY - r.h;
+
+    if (r.x < minX) { r.x = minX; r.w = maxX - minX; }
+    if (r.y < minY) { r.y = minY; r.h = maxY - minY; }
+    if (r.x + r.w > maxX) r.w = maxX - r.x;
+    if (r.y + r.h > maxY) r.h = maxY - r.y;
+
+    if (r.w < this.minCrop) r.w = this.minCrop;
+    if (r.h < this.minCrop) r.h = this.minCrop;
+  }
+
+  /* =============== 鼠标辅助 =============== */
+  canvasPos(e) {
+    const rect = this.editorCanvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * (this.editorCanvas.width / rect.width),
+      y: (e.clientY - rect.top) * (this.editorCanvas.height / rect.height),
+    };
+  }
+
+  getHandles() {
+    const r = this.cropRect;
+    if (!r) return [];
+    const mx = r.x + r.w / 2;
+    const my = r.y + r.h / 2;
+    return [
+      { id: 'nw', x: r.x, y: r.y },       { id: 'n', x: mx, y: r.y },
+      { id: 'ne', x: r.x + r.w, y: r.y },  { id: 'w', x: r.x, y: my },
+      { id: 'e', x: r.x + r.w, y: my },    { id: 'sw', x: r.x, y: r.y + r.h },
+      { id: 's', x: mx, y: r.y + r.h },    { id: 'se', x: r.x + r.w, y: r.y + r.h },
+    ];
+  }
+
+  hitHandle(pos) {
+    const margin = this.handleR + 2;
+    for (const h of this.getHandles()) {
+      if (Math.abs(pos.x - h.x) <= margin && Math.abs(pos.y - h.y) <= margin) return h;
+    }
+    return null;
+  }
+
+  insideCrop(pos) {
+    const r = this.cropRect;
+    return r && pos.x >= r.x && pos.x <= r.x + r.w && pos.y >= r.y && pos.y <= r.y + r.h;
+  }
+
+  getCursor(h) {
+    if (!h) return 'crosshair';
+    const cursors = {
+      'nw': 'nwse-resize', 'se': 'nwse-resize', 'ne': 'nesw-resize', 'sw': 'nesw-resize',
+      'n': 'ns-resize', 's': 'ns-resize', 'w': 'ew-resize', 'e': 'ew-resize',
+    };
+    return cursors[h.id] || 'crosshair';
+  }
+
+  /* =============== 鼠标事件 =============== */
+  onMouseDown(e) {
+    if (!this.img) return;
+    const pos = this.canvasPos(e);
+
+    const handle = this.cropRect ? this.hitHandle(pos) : null;
+    if (handle) {
+      this.mode = 'resizing';
+      this.activeHandle = handle.id;
+      this.dragStart = { mx: pos.x, my: pos.y, cropRect: { ...this.cropRect } };
+      return;
+    }
+
+    if (this.cropRect && this.insideCrop(pos)) {
+      this.mode = 'moving';
+      this.dragStart = { mx: pos.x, my: pos.y, cropRect: { ...this.cropRect } };
+      return;
+    }
+
+    this.mode = 'drawing';
+    this.dragStart = { mx: pos.x, my: pos.y, cropRect: null };
+    this.cropRect = { x: pos.x, y: pos.y, w: 0, h: 0 };
+  }
+
+  onMouseMove(e) {
+    const pos = this.canvasPos(e);
+
+    if (this.mode === 'drawing' && this.dragStart) {
+      const x1 = this.dragStart.mx, y1 = this.dragStart.my;
+      let x = Math.min(x1, pos.x), y = Math.min(y1, pos.y);
+      let w = Math.abs(pos.x - x1), h = Math.abs(pos.y - y1);
+
+      if (this.aspectRatio && w > 5 && h > 5) {
+        h = w / this.aspectRatio;
+        if (pos.y < y1) y = y1 - h;
+        if (pos.x < x1) x = x1 - w;
+      }
+
+      this.cropRect = { x, y, w, h };
+      this.clampCropToImage();
+      this.updateInfo();
+      this.render();
+      return;
+    }
+
+    if (this.mode === 'moving' && this.dragStart) {
+      const dx = pos.x - this.dragStart.mx;
+      const dy = pos.y - this.dragStart.my;
+      const old = this.dragStart.cropRect;
+      this.cropRect = { x: old.x + dx, y: old.y + dy, w: old.w, h: old.h };
+      this.clampCropToImage();
+      this.updateInfo();
+      this.render();
+      return;
+    }
+
+    if (this.mode === 'resizing' && this.dragStart) {
+      this.applyResize(pos);
+      this.clampCropToImage();
+      this.updateInfo();
+      this.render();
+      return;
+    }
+
+    if (this.mode === 'idle' && this.cropRect) {
+      const h = this.hitHandle(pos);
+      this.editorCanvas.style.cursor = this.getCursor(h);
+      if (!h && this.insideCrop(pos)) this.editorCanvas.style.cursor = 'move';
+    }
+  }
+
+  applyResize(pos) {
+    const old = this.dragStart.cropRect;
+    const hid = this.activeHandle;
+
+    let nx = old.x, ny = old.y, nw = old.w, nh = old.h;
+    if (hid.includes('e')) nw = pos.x - old.x;
+    if (hid.includes('w')) { nw = old.x + old.w - pos.x; nx = pos.x; }
+    if (hid.includes('s')) nh = pos.y - old.y;
+    if (hid.includes('n')) { nh = old.y + old.h - pos.y; ny = pos.y; }
+
+    if (nw < this.minCrop) { if (hid.includes('w')) nx = old.x + old.w - this.minCrop; nw = this.minCrop; }
+    if (nh < this.minCrop) { if (hid.includes('n')) ny = old.y + old.h - this.minCrop; nh = this.minCrop; }
+
+    if (this.aspectRatio) {
+      const moveH = hid.includes('e') || hid.includes('w');
+      const moveV = hid.includes('n') || hid.includes('s');
+
+      if (moveH && moveV) {
+        const dwProp = Math.abs(nw - old.w) / Math.max(old.w, 1);
+        const dhProp = Math.abs(nh - old.h) / Math.max(old.h, 1);
+        if (dwProp >= dhProp) {
+          nh = nw / this.aspectRatio;
+          if (hid.includes('n')) ny = old.y + old.h - nh;
+        } else {
+          nw = nh * this.aspectRatio;
+          if (hid.includes('w')) nx = old.x + old.w - nw;
+        }
+      } else if (moveH) {
+        nh = nw / this.aspectRatio;
+        ny = old.y + (old.h - nh) / 2;
+      } else if (moveV) {
+        nw = nh * this.aspectRatio;
+        nx = old.x + (old.w - nw) / 2;
+      }
+    }
+
+    this.cropRect = { x: nx, y: ny, w: nw, h: nh };
+  }
+
+  onMouseUp(e) {
+    if (this.mode === 'drawing' && this.cropRect && (this.cropRect.w < 5 || this.cropRect.h < 5)) {
+      this.cropRect = null;
+    }
+    this.mode = 'idle';
+    this.activeHandle = null;
+    this.dragStart = null;
+    this.updateInfo();
+    this.updatePixelInputs();
+    this.render();
+  }
+
+  /* =============== 渲染 =============== */
+  render() {
+    const ctx = this.editorCtx;
+    const cw = this.editorCanvas.width;
+    const ch = this.editorCanvas.height;
+
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = this.bgColor;
+    ctx.fillRect(0, 0, cw, ch);
+
+    if (!this.img) { this.renderPreview(); return; }
+
+    ctx.drawImage(this.img, this.offsetX, this.offsetY, this.displayW, this.displayH);
+
+    if (!this.cropRect) { this.renderPreview(); return; }
+
+    const r = this.cropRect;
+
+    // 暗色遮罩
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.fillRect(this.offsetX, this.offsetY, this.displayW, r.y - this.offsetY);
+    ctx.fillRect(this.offsetX, r.y + r.h, this.displayW, this.offsetY + this.displayH - (r.y + r.h));
+    ctx.fillRect(this.offsetX, r.y, r.x - this.offsetX, r.h);
+    ctx.fillRect(r.x + r.w, r.y, this.offsetX + this.displayW - (r.x + r.w), r.h);
+
+    // 裁切框边框
+    ctx.strokeStyle = '#e94560';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 3]);
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.setLineDash([]);
+
+    // 九宫格辅助线
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x + r.w / 3, r.y); ctx.lineTo(r.x + r.w / 3, r.y + r.h);
+    ctx.moveTo(r.x + r.w * 2 / 3, r.y); ctx.lineTo(r.x + r.w * 2 / 3, r.y + r.h);
+    ctx.moveTo(r.x, r.y + r.h / 3); ctx.lineTo(r.x + r.w, r.y + r.h / 3);
+    ctx.moveTo(r.x, r.y + r.h * 2 / 3); ctx.lineTo(r.x + r.w, r.y + r.h * 2 / 3);
+    ctx.stroke();
+
+    // 调整手柄
+    for (const h of this.getHandles()) {
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(h.x - this.handleR, h.y - this.handleR, this.handleR * 2, this.handleR * 2);
+      ctx.strokeStyle = '#e94560';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(h.x - this.handleR, h.y - this.handleR, this.handleR * 2, this.handleR * 2);
+    }
+
+    // 尺寸标签
+    const origCrop = this.toOriginalCoords(r);
+    const label = `${Math.round(origCrop.w)} × ${Math.round(origCrop.h)}`;
+    ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const labelX = r.x, labelY = r.y - 8;
+    if (labelY > 20) {
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(labelX - 2, labelY - 2, textW + 4, 18);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(label, labelX, labelY + 11);
+    }
+
+    this.renderPreview();
+  }
+
+  renderPreview() {
+    const ctx = this.previewCtx;
+    const pw = this.previewCanvas.width;
+    const ph = this.previewCanvas.height;
+    ctx.clearRect(0, 0, pw, ph);
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, pw, ph);
+
+    if (!this.img || !this.cropRect) {
+      ctx.fillStyle = '#555';
+      ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('请上传图片并框选裁切区域', pw / 2, ph / 2);
+      ctx.textAlign = 'start';
+      return;
+    }
+
+    const orig = this.toOriginalCoords(this.cropRect);
+    const scale = Math.min(pw / orig.w, ph / orig.h);
+    const dw = orig.w * scale, dh = orig.h * scale;
+    const dx = (pw - dw) / 2, dy = (ph - dh) / 2;
+
+    ctx.drawImage(this.img, orig.x, orig.y, orig.w, orig.h, dx, dy, dw, dh);
+  }
+
+  /* =============== 信息更新 =============== */
+  toOriginalCoords(rect) {
+    return {
+      x: (rect.x - this.offsetX) / this.displayScale,
+      y: (rect.y - this.offsetY) / this.displayScale,
+      w: rect.w / this.displayScale,
+      h: rect.h / this.displayScale,
+    };
+  }
+
+  formatFileSize(bytes) {
+    if (!bytes) return '--';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1048576).toFixed(2)} MB`;
+  }
+
+  updateInfo() {
+    if (!this.img) return;
+    this.infoOriginalEl.textContent = `${this.img.naturalWidth} × ${this.img.naturalHeight}`;
+    this.infoFileSize.textContent = this.formatFileSize(this.originalFileSize);
+
+    if (!this.cropRect) {
+      this.infoCropEl.textContent = '-- × --';
+      return;
+    }
+    const orig = this.toOriginalCoords(this.cropRect);
+    this.infoCropEl.textContent = `${Math.round(orig.w)} × ${Math.round(orig.h)}`;
+  }
+
+  /* =============== 下载 =============== */
+  download() {
+    if (!this.img || !this.cropRect) return;
+
+    const orig = this.toOriginalCoords(this.cropRect);
+    const outW = Math.round(orig.w);
+    const outH = Math.round(orig.h);
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const ctx = outCanvas.getContext('2d');
+    ctx.drawImage(this.img, orig.x, orig.y, orig.w, orig.h, 0, 0, outW, outH);
+
+    const format = this.selectFormat.value;
+    const ext = format === 'image/jpeg' ? 'jpg' : 'png';
+    const quality = format === 'image/jpeg' ? 0.92 : undefined;
+
+    outCanvas.toBlob(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `cropped_${outW}x${outH}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, format, quality);
+  }
+}
+
+new ImageCropper();
+</script>
+</body>
+</html>
